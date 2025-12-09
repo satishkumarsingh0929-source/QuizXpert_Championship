@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QuizXpert Championship</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class', 
+            theme: {
+                extend: {
+                    colors: {
+                        'primary': '#4f46e5',
+                        'primary-dark': '#8b5cf6',
+                        'secondary-bg': '#1e293b',
+                        'main-bg': '#0f172a',
+                        'light-bg': '#f1f5f9',
+                        'light-text': '#1e293b',
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom styles for better dark mode experience */
+        html {
+            transition: background-color 0.3s ease;
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .sidebar-item {
+            transition: all 0.2s;
+            cursor: pointer;
+        }
+        .sidebar-item:hover {
+            transform: translateX(3px);
+            opacity: 1;
+        }
+        .quiz-option {
+            transition: background-color 0.2s, border-color 0.2s, transform 0.1s;
+        }
+        .quiz-option:hover:not(.disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        .dark .quiz-option:hover:not(.disabled) {
+            box-shadow: 0 4px 6px rgba(255, 255, 255, 0.1);
+        }
+        .disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+<body class="bg-light-bg dark:bg-main-bg text-light-text dark:text-gray-100 min-h-screen">
+
+    <div id="app" class="flex">
+        <!-- Sidebar Navigation -->
+        <aside class="w-64 bg-white dark:bg-secondary-bg shadow-lg min-h-screen p-4 flex flex-col justify-between">
+            <div>
+                <h1 class="text-2xl font-bold text-primary dark:text-primary-dark mb-8 rounded-lg p-2 bg-gray-50 dark:bg-main-bg">QuizXpert</h1>
+                <nav>
+                    <ul class="space-y-3">
+                        <li class="sidebar-item p-3 rounded-xl hover:bg-primary/10 dark:hover:bg-primary-dark/20 flex items-center" data-page="home">
+                            <i data-lucide="home" class="w-5 h-5 mr-3"></i> Home
+                        </li>
+                        <li class="sidebar-item p-3 rounded-xl hover:bg-primary/10 dark:hover:bg-primary-dark/20 flex items-center" data-page="leaderboard">
+                            <i data-lucide="trophy" class="w-5 h-5 mr-3"></i> Leaderboard
+                        </li>
+                        <li class="sidebar-item p-3 rounded-xl hover:bg-primary/10 dark:hover:bg-primary-dark/20 flex items-center" data-page="events">
+                            <i data-lucide="calendar-check" class="w-5 h-5 mr-3"></i> Upcoming Events
+                        </li>
+                        <li class="sidebar-item p-3 rounded-xl hover:bg-primary/10 dark:hover:bg-primary-dark/20 flex items-center" data-page="settings">
+                            <i data-lucide="settings" class="w-5 h-5 mr-3"></i> Settings
+                        </li>
+                    </ul>
+                </nav>
+            </div>
+
+            <!-- Dark Mode Toggle -->
+            <div class="p-3 mt-4">
+                <button id="darkModeToggle" class="w-full p-3 bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-gray-200 rounded-xl flex items-center justify-center space-x-2 transition duration-300 hover:scale-[1.02]">
+                    <i data-lucide="moon" class="w-5 h-5 dark:hidden"></i>
+                    <i data-lucide="sun" class="w-5 h-5 hidden dark:block"></i>
+                    <span>Toggle Dark Mode</span>
+                </button>
+            </div>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="flex-1 p-8">
+            <div id="content" class="max-w-4xl mx-auto">
+                <!-- Pages will be rendered here -->
+            </div>
+        </main>
+    </div>
+
+    <!-- Message/Alert Modal -->
+    <div id="messageModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+        <div class="bg-white dark:bg-secondary-bg p-8 rounded-xl shadow-2xl w-full max-w-sm transform transition-all scale-100 opacity-100">
+            <h3 id="modalTitle" class="text-xl font-bold mb-4 text-primary dark:text-primary-dark"></h3>
+            <p id="modalBody" class="mb-6"></p>
+            <button onclick="hideModal()" class="w-full py-2 bg-primary dark:bg-primary-dark text-white font-semibold rounded-lg hover:bg-primary-dark/80 transition duration-200">Close</button>
+        </div>
+    </div>
+
+
+    <script>
+        // State Management
+        let state = {
+            currentPage: 'login',
+            userName: '',
+            userId: null, // Simulated user ID
+            currentRound: 0, // 1 or 2
+            questions: [],
+            currentQIndex: 0,
+            timer: 0,
+            intervalId: null,
+            round1Score: 0,
+            round1TimeTotal: 0,
+            lifelines: { '50-50': true, 'probable-answer': true, 'extra-time': true },
+        };
+
+        const QUESTIONS_R1 = 10;
+        const TIME_R1 = 10;
+        const QUESTIONS_R2 = 15;
+        const TIME_R2 = 45;
+        const TIME_BONUS_R2 = 15;
+
+        // --- Utility Functions ---
+
+        /** Displays a custom modal message instead of alert() */
+        function showModal(title, body) {
+            document.getElementById('modalTitle').textContent = title;
+            // allow HTML in modal body for decorated prize cards
+            document.getElementById('modalBody').innerHTML = body;
+            document.getElementById('messageModal').classList.remove('hidden');
+        }
+
+        /** Hides the custom modal */
+        function hideModal() {
+            document.getElementById('messageModal').classList.add('hidden');
+        }
+
+        /** Renders Lucide icons dynamically */
+        function renderIcons() {
+            lucide.createIcons();
+        }
+
+        // --- Qualification Lock Helpers (7-day single attempt) ---
+        function _qualKeyForUser(name) {
+            return `quiz_qual_attempt_${name}`;
+        }
+
+        function markQualificationAttempt(name) {
+            if (!name) return;
+            const key = _qualKeyForUser(name);
+            const now = Date.now();
+            localStorage.setItem(key, String(now));
+        }
+
+        function getQualificationAttemptTime(name) {
+            if (!name) return null;
+            const key = _qualKeyForUser(name);
+            const v = localStorage.getItem(key);
+            return v ? parseInt(v, 10) : null;
+        }
+
+        function canAttemptQualification(name) {
+            // Allow if never attempted or more than 7 days passed
+            const t = getQualificationAttemptTime(name);
+            if (!t) return true;
+            const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000;
+            return (Date.now() - t) > SEVEN_DAYS;
+        }
+
+        function timeUntilNextAttempt(name) {
+            const t = getQualificationAttemptTime(name);
+            if (!t) return 0;
+            const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000;
+            const diff = SEVEN_DAYS - (Date.now() - t);
+            return diff > 0 ? diff : 0;
+        }
+
+        // --- Visual Celebration (simple confetti) ---
+        function triggerConfetti(duration = 3000) {
+            const canvas = document.createElement('canvas');
+            canvas.style.position = 'fixed';
+            canvas.style.left = 0;
+            canvas.style.top = 0;
+            canvas.style.width = '100%';
+            canvas.style.height = '100%';
+            canvas.style.pointerEvents = 'none';
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            document.body.appendChild(canvas);
+            const ctx = canvas.getContext('2d');
+            const pieces = [];
+            const colors = ['#ff3b30','#ff9500','#ffcc00','#34c759','#007aff','#5856d6'];
+            for (let i=0;i<120;i++) {
+                pieces.push({
+                    x: Math.random() * canvas.width,
+                    y: Math.random() * -canvas.height,
+                    vx: (Math.random() - 0.5) * 6,
+                    vy: Math.random() * 6 + 2,
+                    size: Math.random() * 8 + 4,
+                    color: colors[Math.floor(Math.random()*colors.length)],
+                    rot: Math.random() * Math.PI
+                });
+            }
+
+            const start = Date.now();
+            function frame() {
+                const now = Date.now();
+                const elapsed = now - start;
+                ctx.clearRect(0,0,canvas.width,canvas.height);
+                pieces.forEach(p => {
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.vy += 0.15; // gravity
+                    ctx.save();
+                    ctx.translate(p.x,p.y);
+                    ctx.rotate(p.rot);
+                    ctx.fillStyle = p.color;
+                    ctx.fillRect(-p.size/2, -p.size/2, p.size, p.size*0.6);
+                    ctx.restore();
+                });
+                if (elapsed < duration) {
+                    requestAnimationFrame(frame);
+                } else {
+                    document.body.removeChild(canvas);
+                }
+            }
+            requestAnimationFrame(frame);
+        }
+
+        // --- Navigation and Routing ---
+
+        /** Updates the view based on the current page in state */
+        function renderPage() {
+            const content = document.getElementById('content');
+            content.innerHTML = ''; // Clear content
+            
+            // Hide sidebar until logged in
+            document.querySelector('aside').classList.toggle('hidden', state.currentPage === 'login');
+
+            switch (state.currentPage) {
+                case 'login':
+                    renderLogin();
+                    break;
+                case 'home':
+                    renderHome();
+                    break;
+                case 'leaderboard':
+                    renderLeaderboard();
+                    break;
+                case 'quiz':
+                case 'round1_complete':
+                case 'round2_complete':
+                    renderQuiz();
+                    break;
+                case 'events':
+                    renderEvents();
+                    break;
+                case 'settings':
+                    renderSettings();
+                    break;
+                default:
+                    renderHome();
+            }
+            renderIcons(); // Re-render icons after DOM update
+        }
+
+        /** Handles sidebar clicks */
+        document.querySelectorAll('.sidebar-item').forEach(item => {
+            item.addEventListener('click', (e) => {
+                const page = e.currentTarget.dataset.page;
+                if (state.userName) {
+                    // Stop quiz if navigating away during a game
+                    if (state.currentRound > 0 && page !== 'quiz') {
+                         clearInterval(state.intervalId);
+                         state.currentRound = 0;
+                         showModal("Quiz Interrupted", "Your current quiz round has been stopped.");
+                    }
+                    state.currentPage = page;
+                    renderPage();
+                } else {
+                    state.currentPage = 'login';
+                    renderPage();
+                }
+            });
+        });
+
+        // --- Dark Mode Toggle ---
+        document.getElementById('darkModeToggle').addEventListener('click', () => {
+            document.documentElement.classList.toggle('dark');
+        });
+
+
+        // --- Page Render Functions ---
+
+        function renderLogin() {
+            const content = document.getElementById('content');
+            content.className = 'max-w-md mx-auto mt-20 p-8 bg-white dark:bg-secondary-bg rounded-2xl shadow-2xl';
+            content.innerHTML = `
+                <div class="text-center">
+                    <i data-lucide="graduation-cap" class="w-16 h-16 mx-auto text-primary dark:text-primary-dark mb-4"></i>
+                    <h2 class="text-3xl font-extrabold mb-2">QuizXpert Championship</h2>
+                    <p class="text-gray-500 dark:text-gray-400 mb-6">Enter your name to access the Leaderboard and start Round 1.</p>
+                </div>
+                <form id="loginForm" class="space-y-4">
+                    <input type="text" id="userNameInput" placeholder="Your Champion Name" required 
+                           class="w-full p-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-light-bg dark:bg-main-bg focus:ring-primary focus:border-primary">
+                    <button type="submit" 
+                            class="w-full py-3 bg-primary dark:bg-primary-dark text-white font-semibold rounded-lg hover:bg-primary/80 dark:hover:bg-primary-dark/80 transition duration-200 shadow-md hover:shadow-lg">
+                        Enter Arena
+                    </button>
+                </form>
+            `;
+
+            document.getElementById('loginForm').addEventListener('submit', (e) => {
+                e.preventDefault();
+                state.userName = document.getElementById('userNameInput').value.trim();
+                if (state.userName) {
+                    // Simulate login/registration and getting a User ID
+                    state.userId = Math.floor(Math.random() * 1000000);
+                    state.currentPage = 'home';
+                    renderPage();
+                }
+            });
+        }
+
+        function renderHome() {
+            const content = document.getElementById('content');
+            content.className = 'max-w-4xl mx-auto space-y-8';
+            // Determine qualification availability
+            const canAttempt = canAttemptQualification(state.userName);
+            const untilMs = timeUntilNextAttempt(state.userName);
+            const untilText = (ms => {
+                if (!ms) return '';
+                const days = Math.floor(ms / (24*60*60*1000));
+                const hours = Math.floor((ms % (24*60*60*1000)) / (60*60*1000));
+                return `${days} day(s) ${hours} hour(s)`;
+            })(untilMs);
+
+            content.innerHTML = `
+                <div class="bg-white dark:bg-secondary-bg p-6 rounded-2xl shadow-xl">
+                    <h2 class="text-3xl font-bold mb-2 text-primary dark:text-primary-dark">Welcome, ${state.userName}!</h2>
+                    <p class="text-gray-500 dark:text-gray-400">Ready to prove you are the QuizXpert Champion?</p>
+                </div>
+
+                <!-- Round 1 Card -->
+                <div class="bg-white dark:bg-secondary-bg p-6 rounded-2xl shadow-xl border-t-4 border-yellow-500">
+                    <h3 class="text-2xl font-semibold mb-2 flex items-center"><i data-lucide="zap" class="w-6 h-6 mr-2 text-yellow-500"></i> Round 1: Qualification</h3>
+                    <p class="mb-4">10 Medium questions. 10 seconds per question. Qualification is based on **Accuracy and Speed**.</p>
+                    <button id="startR1Btn" ${canAttempt ? '' : 'disabled'} onclick="startRound(1)" class="py-2 px-6 ${canAttempt ? 'bg-yellow-500 hover:bg-yellow-600' : 'bg-gray-300 cursor-not-allowed'} text-white font-semibold rounded-lg transition duration-200">
+                        ${canAttempt ? 'Start Qualification Round' : 'Qualification Locked'}
+                    </button>
+                    ${!canAttempt ? `<p class="mt-2 text-sm text-gray-500">You have recently attempted the qualification. Try again in ${untilText}.</p>` : ''}
+                </div>
+
+                <!-- Round 2 Card -->
+                <div class="bg-white dark:bg-secondary-bg p-6 rounded-2xl shadow-xl border-t-4 border-red-500">
+                    <h3 class="text-2xl font-semibold mb-2 flex items-center"><i data-lucide="award" class="w-6 h-6 mr-2 text-red-500"></i> Round 2: Main Championship</h3>
+                    <p class="mb-4">15 Hard questions. 45 seconds per question. Accessible only to the **Top 1%** from Round 1. One mistake ends the game!</p>
+                    <button onclick="checkQualificationAndStartR2()" class="py-2 px-6 bg-red-500 text-white font-semibold rounded-lg hover:bg-red-600 transition duration-200">
+                        Attempt Main Quiz
+                    </button>
+                </div>
+            `;
+        }
+
+        function renderLeaderboard() {
+            const content = document.getElementById('content');
+            content.className = 'max-w-4xl mx-auto space-y-6';
+
+            // Simulated Leaderboard Data (should come from the Python backend)
+            const leaderboardDataR1 = [
+                { name: "The Flash", score: 10, speed: 45.2 },
+                { name: "Brainiac", score: 10, speed: 52.8 },
+                { name: state.userName, score: 9, speed: 61.1 },
+                { name: "QuizKid", score: 8, speed: 58.0 },
+                { name: "Slow & Steady", score: 8, speed: 75.9 },
+            ];
+
+            const leaderboardDataR2 = [
+                { name: "The Flash", score: 15 },
+                { name: "Brainiac", score: 14 },
+                { name: "Professor X", score: 13 },
+                { name: state.userName, score: 12 },
+                { name: "MasterMind", score: 10 },
+            ];
+
+            const tableHtml = (data, round) => `
+                <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700 rounded-xl overflow-hidden shadow-lg">
+                    <thead class="bg-gray-50 dark:bg-gray-700">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Rank</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Name</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Score</th>
+                            ${round === 1 ? '<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">Speed (s)</th>' : ''}
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white dark:bg-secondary-bg divide-y divide-gray-200 dark:divide-gray-700">
+                        ${data.map((item, index) => `
+                            <tr class="${item.name === state.userName ? 'bg-primary/20 dark:bg-primary-dark/20 font-bold' : 'hover:bg-gray-50 dark:hover:bg-gray-800'}">
+                                <td class="px-6 py-4 whitespace-nowrap">${index + 1}</td>
+                                <td class="px-6 py-4 whitespace-nowrap">${item.name}</td>
+                                <td class="px-6 py-4 whitespace-nowrap">${item.score}</td>
+                                ${round === 1 ? `<td class="px-6 py-4 whitespace-nowrap">${item.speed.toFixed(2)}</td>` : ''}
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            `;
+
+            content.innerHTML = `
+                <h2 class="text-4xl font-extrabold text-primary dark:text-primary-dark mb-8">Championship Leaderboard</h2>
+                
+                <div class="mb-8">
+                    <h3 class="text-2xl font-semibold mb-4 border-b pb-2 border-yellow-500 dark:border-yellow-600">Round 1: Qualification Standings</h3>
+                    ${tableHtml(leaderboardDataR1, 1)}
+                </div>
+
+                <div>
+                    <h3 class="text-2xl font-semibold mb-4 border-b pb-2 border-red-500 dark:border-red-600">Round 2: Champion Standings</h3>
+                    ${tableHtml(leaderboardDataR2, 2)}
+                </div>
+            `;
+        }
+        
+        function renderEvents() {
+             const content = document.getElementById('content');
+             content.className = 'max-w-4xl mx-auto space-y-6';
+             content.innerHTML = `
+                <h2 class="text-4xl font-extrabold text-primary dark:text-primary-dark mb-8">Upcoming Quiz Events</h2>
+                <div class="space-y-4">
+                    <div class="bg-white dark:bg-secondary-bg p-6 rounded-xl shadow-lg border-l-4 border-primary dark:border-primary-dark">
+                        <h3 class="text-2xl font-semibold mb-2">The Global Tech Challenge (GTC)</h3>
+                        <p class="text-gray-500 dark:text-gray-400 mb-2">A special event covering advanced computer science and emerging technologies.</p>
+                        <p class="font-medium flex items-center"><i data-lucide="calendar" class="w-4 h-4 mr-2"></i> Date: December 15th, 2025</p>
+                        <p class="font-medium flex items-center"><i data-lucide="clock" class="w-4 h-4 mr-2"></i> Time: 10:00 AM UTC</p>
+                    </div>
+                    <div class="bg-white dark:bg-secondary-bg p-6 rounded-xl shadow-lg border-l-4 border-primary dark:border-primary-dark">
+                        <h3 class="text-2xl font-semibold mb-2">History of the Ancients</h3>
+                        <p class="text-gray-500 dark:text-gray-400 mb-2">Test your knowledge on ancient civilizations, empires, and mythology.</p>
+                        <p class="font-medium flex items-center"><i data-lucide="calendar" class="w-4 h-4 mr-2"></i> Date: January 5th, 2026</p>
+                        <p class="font-medium flex items-center"><i data-lucide="clock" class="w-4 h-4 mr-2"></i> Time: 03:00 PM UTC</p>
+                    </div>
+                </div>
+             `;
+        }
+
+        function renderSettings() {
+             const content = document.getElementById('content');
+             content.className = 'max-w-4xl mx-auto space-y-6';
+             content.innerHTML = `
+                <h2 class="text-4xl font-extrabold text-primary dark:text-primary-dark mb-8">Settings</h2>
+                <div class="bg-white dark:bg-secondary-bg p-6 rounded-xl shadow-lg space-y-4">
+                    <h3 class="text-2xl font-semibold mb-4">Account</h3>
+                    <p class="text-lg">Logged in as: <span class="font-bold text-primary dark:text-primary-dark">${state.userName}</span></p>
+                    <p class="text-sm text-gray-500 dark:text-gray-400">User ID (Simulated): ${state.userId}</p>
+                    
+                    <h3 class="text-2xl font-semibold pt-4 mb-4 border-t border-gray-200 dark:border-gray-700">Theme</h3>
+                    <button onclick="document.getElementById('darkModeToggle').click()" class="py-2 px-4 bg-gray-200 dark:bg-gray-700 rounded-lg hover:bg-gray-300 dark:hover:bg-gray-600 transition duration-200">
+                        Toggle Theme Now
+                    </button>
+                    
+                    <h3 class="text-2xl font-semibold pt-4 mb-4 border-t border-gray-200 dark:border-gray-700">Data</h3>
+                    <button onclick="resetAppState()" class="py-2 px-4 bg-red-500 text-white rounded-lg hover:bg-red-600 transition duration-200">
+                        Reset Local Progress
+                    </button>
+                </div>
+             `;
+        }
+        
+        function resetAppState() {
+            state = {
+                currentPage: 'login',
+                userName: '',
+                userId: null, 
+                currentRound: 0, 
+                questions: [],
+                currentQIndex: 0,
+                timer: 0,
+                intervalId: null,
+                round1Score: 0,
+                round1TimeTotal: 0,
+                lifelines: { '50-50': true, 'probable-answer': true, 'extra-time': true },
+            };
+            showModal("Progress Reset", "All local quiz progress has been cleared.");
+            renderPage();
+        }
+
+        // --- Quiz Logic Functions ---
+
+        /** Simulates fetching questions based on round */
+        function getQuizData(round) {
+             // In a real app, this would be an API call to the Python backend
+             const r1Questions = [
+                { id: 1, text: 'What is the capital of Australia?', options: { A: 'Sydney', B: 'Melbourne', C: 'Canberra', D: 'Perth' }, correct: 'C' },
+                { id: 2, text: 'Which planet is known as the Red Planet?', options: { A: 'Jupiter', B: 'Mars', C: 'Venus', D: 'Saturn' }, correct: 'B' },
+                { id: 3, text: 'The chemical symbol for water is?', options: { A: 'O2', B: 'H2O', C: 'CO2', D: 'NaCl' }, correct: 'B' },
+                { id: 4, text: 'Who wrote "To Kill a Mockingbird"?', options: { A: 'J.K. Rowling', B: 'Harper Lee', C: 'Mark Twain', D: 'F. Scott Fitzgerald' }, correct: 'B' },
+                { id: 5, text: 'What is the largest ocean on Earth?', options: { A: 'Atlantic', B: 'Indian', C: 'Arctic', D: 'Pacific' }, correct: 'D' },
+                { id: 6, text: 'How many sides does a hexagon have?', options: { A: 'Five', B: 'Six', C: 'Seven', D: 'Eight' }, correct: 'B' },
+                { id: 7, text: 'What is the primary gas in the Earth\'s atmosphere?', options: { A: 'Oxygen', B: 'Hydrogen', C: 'Nitrogen', D: 'Argon' }, correct: 'C' },
+                { id: 8, text: 'What currency is used in Japan?', options: { A: 'Yuan', B: 'Won', C: 'Yen', D: 'Ringgit' }, correct: 'C' },
+                { id: 9, text: 'What instrument measures wind speed?', options: { A: 'Barometer', B: 'Anemometer', C: 'Thermometer', D: 'Hydrometer', }, correct: 'B' },
+                { id: 10, text: 'Which country is famous for the Eiffel Tower?', options: { A: 'Italy', B: 'Spain', C: 'France', D: 'Germany' }, correct: 'C' },
+                { id: 11, text: 'Which organ pumps blood through the body?', options: { A: 'Liver', B: 'Heart', C: 'Kidney', D: 'Lungs' }, correct: 'B' },
+                { id: 12, text: 'Which language is primarily spoken in Brazil?', options: { A: 'Spanish', B: 'Portuguese', C: 'French', D: 'English' }, correct: 'B' },
+                { id: 13, text: 'What is H2SO4 commonly known as?', options: { A: 'Hydrochloric acid', B: 'Sulfuric acid', C: 'Nitric acid', D: 'Acetic acid' }, correct: 'B' },
+                { id: 14, text: 'Who painted the Mona Lisa?', options: { A: 'Vincent Van Gogh', B: 'Leonardo da Vinci', C: 'Pablo Picasso', D: 'Claude Monet' }, correct: 'B' },
+                { id: 15, text: 'Which metal has the chemical symbol Fe?', options: { A: 'Copper', B: 'Iron', C: 'Lead', D: 'Zinc' }, correct: 'B' },
+                { id: 16, text: 'What is the freezing point of water in Celsius?', options: { A: '0', B: '32', C: '-1', D: '100' }, correct: 'A' },
+                { id: 17, text: 'Which animal is known as the King of the Jungle?', options: { A: 'Tiger', B: 'Lion', C: 'Elephant', D: 'Gorilla' }, correct: 'B' },
+                { id: 18, text: 'Which is the smallest prime number?', options: { A: '0', B: '1', C: '2', D: '3' }, correct: 'C' },
+                { id: 19, text: 'What is the main ingredient in guacamole?', options: { A: 'Tomato', B: 'Onion', C: 'Avocado', D: 'Potato' }, correct: 'C' },
+                { id: 20, text: 'Which instrument has keys, pedals and strings?', options: { A: 'Guitar', B: 'Piano', C: 'Violin', D: 'Saxophone' }, correct: 'B' },
+                { id: 21, text: 'What is the largest desert in the world?', options: { A: 'Gobi', B: 'Sahara', C: 'Arabian', D: 'Kalahari' }, correct: 'B' },
+                { id: 22, text: 'How many continents are there?', options: { A: '5', B: '6', C: '7', D: '8' }, correct: 'C' },
+                { id: 23, text: 'What is the chemical symbol for Gold?', options: { A: 'Go', B: 'Gd', C: 'Au', D: 'Ag' }, correct: 'C' },
+                { id: 24, text: 'Which country hosted the 2016 Summer Olympics?', options: { A: 'China', B: 'Brazil', C: 'UK', D: 'Greece' }, correct: 'B' },
+                { id: 25, text: 'What is the smallest country in the world?', options: { A: 'Monaco', B: 'Vatican City', C: 'Liechtenstein', D: 'San Marino' }, correct: 'B' },
+                { id: 26, text: 'Who invented the telephone?', options: { A: 'Thomas Edison', B: 'Alexander Graham Bell', C: 'Nikola Tesla', D: 'Michael Faraday' }, correct: 'B' },
+                { id: 27, text: 'What does HTML stand for?', options: { A: 'Hyper Text Markup Language', B: 'High Tech Modern Language', C: 'Home Tool Markup Language', D: 'Hyperlinks and Text Markup Language' }, correct: 'A' },
+                { id: 28, text: 'Which planet is closest to the sun?', options: { A: 'Venus', B: 'Mercury', C: 'Earth', D: 'Mars' }, correct: 'B' },
+                { id: 29, text: 'What is the speed of light?', options: { A: '300,000 km/s', B: '150,000 km/s', C: '500,000 km/s', D: '200,000 km/s' }, correct: 'A' },
+                { id: 30, text: 'Who was the first President of the United States?', options: { A: 'Thomas Jefferson', B: 'George Washington', C: 'John Adams', D: 'James Madison' }, correct: 'B' },
+                { id: 31, text: 'What is the chemical formula for table salt?', options: { A: 'KCl', B: 'NaCl', C: 'CaCl2', D: 'MgCl2' }, correct: 'B' },
+                { id: 32, text: 'What does DNA stand for?', options: { A: 'Deoxyribonucleic Acid', B: 'Deoxyribose Nucleic Acid', C: 'Diribonucleic Acid', D: 'Deoxyribose Nucleotide Acid' }, correct: 'A' },
+                { id: 33, text: 'How many bones are in the human body?', options: { A: '186', B: '206', C: '226', D: '246' }, correct: 'B' },
+                { id: 34, text: 'What is the capital of France?', options: { A: 'Lyon', B: 'Paris', C: 'Marseille', D: 'Nice' }, correct: 'B' },
+                { id: 35, text: 'Which element is necessary for respiration?', options: { A: 'Nitrogen', B: 'Oxygen', C: 'Carbon', D: 'Hydrogen' }, correct: 'B' },
+                { id: 36, text: 'What is the Great Wall of China made of?', options: { A: 'Wood', B: 'Brick', C: 'Stone and Brick', D: 'Metal' }, correct: 'C' },
+                { id: 37, text: 'Who wrote "Romeo and Juliet"?', options: { A: 'Christopher Marlowe', B: 'William Shakespeare', C: 'Ben Jonson', D: 'Thomas Kyd' }, correct: 'B' },
+                { id: 38, text: 'What is the capital of Japan?', options: { A: 'Osaka', B: 'Kyoto', C: 'Tokyo', D: 'Yokohama' }, correct: 'C' },
+                { id: 39, text: 'How many sides does a triangle have?', options: { A: '2', B: '3', C: '4', D: '5' }, correct: 'B' },
+                { id: 40, text: 'What is the most spoken language in the world?', options: { A: 'English', B: 'Spanish', C: 'Mandarin', D: 'Hindi' }, correct: 'C' },
+                { id: 41, text: 'Which country is famous for Swiss cheese?', options: { A: 'Austria', B: 'Germany', C: 'Switzerland', D: 'Netherlands' }, correct: 'C' },
+                { id: 42, text: 'What is the chemical symbol for Silver?', options: { A: 'Si', B: 'S', C: 'Ag', D: 'Au' }, correct: 'C' },
+                { id: 43, text: 'Who invented the light bulb?', options: { A: 'Nikola Tesla', B: 'Thomas Edison', C: 'Benjamin Franklin', D: 'Joseph Swan' }, correct: 'B' },
+                { id: 44, text: 'What is the largest mammal in the world?', options: { A: 'African Elephant', B: 'Blue Whale', C: 'Giraffe', D: 'Hippopotamus' }, correct: 'B' },
+                { id: 45, text: 'Which year did World War II end?', options: { A: '1943', B: '1944', C: '1945', D: '1946' }, correct: 'C' },
+                { id: 46, text: 'What is the capital of Germany?', options: { A: 'Munich', B: 'Berlin', C: 'Hamburg', D: 'Frankfurt' }, correct: 'B' },
+                { id: 47, text: 'How many inches are in a foot?', options: { A: '10', B: '12', C: '14', D: '16' }, correct: 'B' },
+                { id: 48, text: 'What is the longest river in Africa?', options: { A: 'Zambezi', B: 'Congo', C: 'Nile', D: 'Niger' }, correct: 'C' },
+                { id: 49, text: 'Who painted Starry Night?', options: { A: 'Pablo Picasso', B: 'Vincent Van Gogh', C: 'Claude Monet', D: 'Salvador Dalí' }, correct: 'B' },
+                { id: 50, text: 'What is the capital of India?', options: { A: 'Mumbai', B: 'New Delhi', C: 'Bangalore', D: 'Kolkata' }, correct: 'B' },
+                { id: 51, text: 'Who was the first man on the moon?', options: { A: 'Buzz Aldrin', B: 'Neil Armstrong', C: 'John Glenn', D: 'Yuri Gagarin' }, correct: 'B' },
+                { id: 52, text: 'What is the capital of Spain?', options: { A: 'Barcelona', B: 'Valencia', C: 'Madrid', D: 'Seville' }, correct: 'C' },
+                { id: 53, text: 'How many days are in a leap year?', options: { A: '365', B: '366', C: '367', D: '368' }, correct: 'B' },
+                { id: 54, text: 'What is the boiling point of water in Fahrenheit?', options: { A: '200°F', B: '212°F', C: '220°F', D: '230°F' }, correct: 'B' },
+                { id: 55, text: 'Which continent is the coldest?', options: { A: 'Arctic', B: 'Antarctica', C: 'Asia', D: 'North America' }, correct: 'B' }
+             ];
+             
+             const r2Questions = [
+                { id: 11, text: 'What is the least dense element?', options: { A: 'Helium', B: 'Hydrogen', C: 'Lithium', D: 'Oxygen' }, correct: 'B' },
+                { id: 12, text: 'Which philosophical text begins with "Man is born free, and everywhere he is in chains?"', options: { A: 'The Republic', B: 'The Social Contract', C: 'Critique of Pure Reason', D: 'Leviathan' }, correct: 'B' },
+                { id: 13, text: 'In computing, what does "DNS" stand for?', options: { A: 'Digital Network Service', B: 'Domain Name System', C: 'Data Node Server', D: 'Distributed Naming Standard' }, correct: 'B' },
+                { id: 14, text: 'Who was the first woman to win a Nobel Prize?', options: { A: 'Marie Curie', B: 'Rosalind Franklin', C: 'Mother Teresa', D: 'Ada Lovelace' }, correct: 'A' },
+                { id: 15, text: 'What is the term for a word that reads the same forwards and backwards?', options: { A: 'Acrostic', B: 'Anagram', C: 'Palindromic', D: 'Spoonerism' }, correct: 'C' },
+                { id: 16, text: 'In relativity, which quantity remains invariant across inertial frames?', options: { A: 'Velocity', B: 'Mass', C: 'Spacetime interval', D: 'Time' }, correct: 'C' },
+                { id: 17, text: 'Which mathematician formulated the laws of motion and universal gravitation?', options: { A: 'Albert Einstein', B: 'Isaac Newton', C: 'Galileo Galilei', D: 'Johannes Kepler' }, correct: 'B' },
+                { id: 18, text: 'Which programming paradigm emphasizes functions and immutability?', options: { A: 'Object-oriented', B: 'Procedural', C: 'Functional', D: 'Imperative' }, correct: 'C' },
+                { id: 19, text: 'What is the study of the behavior of economies on a large scale called?', options: { A: 'Microeconomics', B: 'Macroeconomics', C: 'Sociology', D: 'Anthropology' }, correct: 'B' },
+                { id: 20, text: 'Which chemical element is used as the primary component of semiconductors?', options: { A: 'Iron', B: 'Silicon', C: 'Copper', D: 'Gold' }, correct: 'B' },
+                { id: 21, text: 'What is the derivative of sin(x)?', options: { A: 'cos(x)', B: '-cos(x)', C: 'sin(x)', D: '-sin(x)' }, correct: 'A' },
+                { id: 22, text: 'Which theory explains the origin of the universe?', options: { A: 'Steady State Theory', B: 'Big Bang Theory', C: 'Cyclic Model', D: 'Multiverse Theory' }, correct: 'B' },
+                { id: 23, text: 'Who proposed the theory of evolution?', options: { A: 'Jean-Baptiste Lamarck', B: 'Charles Darwin', C: 'Gregor Mendel', D: 'Nikola Tesla' }, correct: 'B' },
+                { id: 24, text: 'What is the process by which plants convert light energy into chemical energy?', options: { A: 'Cellular respiration', B: 'Photosynthesis', C: 'Fermentation', D: 'Oxidation' }, correct: 'B' },
+                { id: 25, text: 'In psychology, what term describes the inability to form new memories?', options: { A: 'Amnesia', B: 'Anterograde amnesia', C: 'Retrograde amnesia', D: 'Dissociation' }, correct: 'B' },
+                { id: 26, text: 'What is the fourth dimension in physics?', options: { A: 'Space', B: 'Time', C: 'Matter', D: 'Energy' }, correct: 'B' },
+                { id: 27, text: 'Which artist is famous for cutting off part of his ear?', options: { A: 'Pablo Picasso', B: 'Vincent Van Gogh', C: 'Salvador Dalí', D: 'Andy Warhol' }, correct: 'B' },
+                { id: 28, text: 'What is the chemical formula for sulfuric acid?', options: { A: 'H2SO3', B: 'H2SO4', C: 'H2S', D: 'H3SO4' }, correct: 'B' },
+                { id: 29, text: 'Who wrote "One Hundred Years of Solitude"?', options: { A: 'Jorge Luis Borges', B: 'Gabriel García Márquez', C: 'Pablo Neruda', D: 'Julio Cortázar' }, correct: 'B' },
+                { id: 30, text: 'What does the Gini coefficient measure?', options: { A: 'Inflation rate', B: 'Income inequality', C: 'Economic growth', D: 'Employment rate' }, correct: 'B' },
+                { id: 31, text: 'In quantum mechanics, what is Planck\'s constant approximately equal to?', options: { A: '6.626 × 10^-34 J·s', B: '3.14 × 10^-30 J·s', C: '1.602 × 10^-19 J·s', D: '9.109 × 10^-31 J·s' }, correct: 'A' },
+                { id: 32, text: 'Which philosopher proposed the categorical imperative?', options: { A: 'Arthur Schopenhauer', B: 'Immanuel Kant', C: 'Georg Hegel', D: 'Søren Kierkegaard' }, correct: 'B' },
+                { id: 33, text: 'What is the primary function of mitochondria?', options: { A: 'Protein synthesis', B: 'ATP production', C: 'Photosynthesis', D: 'Cell division' }, correct: 'B' },
+                { id: 34, text: 'Who developed the uncertainty principle?', options: { A: 'Niels Bohr', B: 'Werner Heisenberg', C: 'Max Planck', D: 'Erwin Schrödinger' }, correct: 'B' },
+                { id: 35, text: 'What is the term for a star that has collapsed into itself?', options: { A: 'White dwarf', B: 'Black hole', C: 'Neutron star', D: 'Red giant' }, correct: 'B' },
+                { id: 36, text: 'In literature, what is a "bildungsroman"?', options: { A: 'A tragic novel', B: 'A coming-of-age novel', C: 'A detective novel', D: 'A romantic novel' }, correct: 'B' },
+                { id: 37, text: 'Which country was the first to recognize the universal rights of humans?', options: { A: 'France', B: 'USA', C: 'Switzerland', D: 'Netherlands' }, correct: 'B' },
+                { id: 38, text: 'What is the primary hormone secreted by the pancreas?', options: { A: 'Cortisol', B: 'Insulin', C: 'Adrenaline', D: 'Thyroxine' }, correct: 'B' },
+                { id: 39, text: 'Who was the architect of the modern scientific method?', options: { A: 'Descartes', B: 'Francis Bacon', C: 'Galileo', D: 'Newton' }, correct: 'B' },
+                { id: 40, text: 'What is the concept of "tabula rasa" associated with?', options: { A: 'Karl Popper', B: 'John Locke', C: 'Thomas Hobbes', D: 'Jean-Jacques Rousseau' }, correct: 'B' },
+                { id: 41, text: 'In medicine, what does "iatrogenic" mean?', options: { A: 'Self-inflicted illness', B: 'Illness caused by medical treatment', C: 'Psychological illness', D: 'Contagious disease' }, correct: 'B' },
+                { id: 42, text: 'What is the speed of sound in air at room temperature?', options: { A: '300 m/s', B: '343 m/s', C: '500 m/s', D: '200 m/s' }, correct: 'B' },
+                { id: 43, text: 'Which type of bond is formed between two atoms that share electrons?', options: { A: 'Ionic bond', B: 'Covalent bond', C: 'Metallic bond', D: 'Hydrogen bond' }, correct: 'B' },
+                { id: 44, text: 'What is the Avogadro number approximately?', options: { A: '6.022 × 10^23', B: '3.14 × 10^15', C: '9.81 × 10^8', D: '1.38 × 10^-23' }, correct: 'A' },
+                { id: 45, text: 'In economics, what is "stagflation"?', options: { A: 'Rapid economic growth', B: 'Stagnation combined with inflation', C: 'Deflation during recession', D: 'Inflation during growth' }, correct: 'B' },
+                { id: 46, text: 'Who formulated the laws of planetary motion?', options: { A: 'Galileo Galilei', B: 'Johannes Kepler', C: 'Tycho Brahe', D: 'Isaac Newton' }, correct: 'B' },
+                { id: 47, text: 'What is the main premise of Occam\'s Razor?', options: { A: 'Complex theories are always wrong', B: 'Simpler explanations are usually better', C: 'Multiple entities should be multiplied', D: 'Entities must never be multiplied' }, correct: 'B' },
+                { id: 48, text: 'In chemistry, what is a "redox" reaction?', options: { A: 'A reaction that produces red color', B: 'A reduction-oxidation reaction', C: 'A reversible reaction', D: 'A reaction with red catalyst' }, correct: 'B' },
+                { id: 49, text: 'What is the capital of Canada?', options: { A: 'Toronto', B: 'Vancouver', C: 'Ottawa', D: 'Montreal' }, correct: 'C' }
+             ];
+
+             // Apply Fisher-Yates shuffle to randomize questions
+             const pool = round === 1 ? r1Questions.slice() : r2Questions.slice();
+             for (let i = pool.length - 1; i > 0; i--) {
+                 const j = Math.floor(Math.random() * (i + 1));
+                 [pool[i], pool[j]] = [pool[j], pool[i]];
+             }
+             const limit = round === 1 ? QUESTIONS_R1 : QUESTIONS_R2;
+             return pool.slice(0, limit);
+        }
+
+        /** Start the quiz round */
+        function startRound(round) {
+            clearInterval(state.intervalId);
+            state.currentRound = round;
+            state.currentQIndex = 0;
+            state.questions = getQuizData(round);
+            state.round1Score = 0;
+            state.round1TimeTotal = 0;
+            state.lifelines = { '50-50': true, 'probable-answer': true, 'extra-time': true }; // Reset lifelines for R2
+            
+            if (round === 1) {
+                state.timer = TIME_R1;
+                // record that the user has used their qualification attempt now
+                if (state.userName) markQualificationAttempt(state.userName);
+            } else {
+                state.timer = TIME_R2;
+            }
+            state.currentPage = 'quiz';
+            renderPage();
+            startTimer();
+        }
+
+        /** Check if user can start R2 (Simulated) */
+        function checkQualificationAndStartR2() {
+            // Simulated check: User needs 7 or more correct answers in R1 to qualify
+            if (state.round1Score >= 7) {
+                startRound(2);
+            } else {
+                showModal("Qualification Required", `You need at least 7 correct answers in Round 1 to qualify for the Main Championship. Your current best score: ${state.round1Score}`);
+            }
+        }
+
+        /** Handles the main quiz timer loop */
+        function startTimer() {
+            clearInterval(state.intervalId);
+            const initialTime = state.timer;
+            state.intervalId = setInterval(() => {
+                state.timer -= 0.1; // Decrement by 0.1s for smoother progress bar
+                
+                const timerDisplay = document.getElementById('timerDisplay');
+                const progressBar = document.getElementById('progressBar');
+                if (timerDisplay) timerDisplay.textContent = Math.max(0, state.timer).toFixed(1);
+
+                if (progressBar) {
+                    const maxTime = state.currentRound === 1 ? TIME_R1 : TIME_R2;
+                    const progress = (state.timer / maxTime) * 100;
+                    progressBar.style.width = `${Math.max(0, progress)}%`;
+                    progressBar.classList.remove('bg-green-500', 'bg-yellow-500', 'bg-red-500');
+                    if (progress > 60) {
+                        progressBar.classList.add('bg-green-500');
+                    } else if (progress > 20) {
+                        progressBar.classList.add('bg-yellow-500');
+                    } else {
+                        progressBar.classList.add('bg-red-500');
+                    }
+                }
+
+                if (state.timer <= 0) {
+                    clearInterval(state.intervalId);
+                    handleTimeUp();
+                }
+            }, 100);
+        }
+
+        /** Handles time running out on a question */
+        function handleTimeUp() {
+            const currentQ = state.questions[state.currentQIndex];
+            
+            if (state.currentRound === 1) {
+                // R1: No penalty for time up, just moves to next question. Score remains the same.
+                showModal("Time's Up!", `You missed question ${state.currentQIndex + 1}. The correct answer was: ${currentQ.correct}.`);
+                goToNextQuestion();
+            } else {
+                // R2: Time up is treated as an incorrect answer.
+                showModal("Time's Up!", `You failed to answer in time. The quiz is over! Your Round 2 score is ${state.round1Score}.`);
+                endRound(2);
+            }
+        }
+
+        /** Processes a user's selected answer */
+        function selectOption(selectedOption) {
+            clearInterval(state.intervalId);
+            const currentQ = state.questions[state.currentQIndex];
+            const isCorrect = selectedOption === currentQ.correct;
+            
+            // Disable all buttons to prevent further clicks
+            document.querySelectorAll('.quiz-option').forEach(btn => {
+                btn.classList.add('disabled');
+                btn.onclick = null;
+            });
+            
+            const selectedBtn = document.getElementById(`option-${selectedOption}`);
+            
+            if (isCorrect) {
+                const timeSpent = (state.currentRound === 1 ? TIME_R1 : TIME_R2) - state.timer;
+                
+                selectedBtn.classList.add('bg-green-500', 'text-white');
+                state.round1Score++;
+
+                if (state.currentRound === 1) {
+                    state.round1TimeTotal += timeSpent;
+                    // R1: Automatically advances on correct answer
+                    setTimeout(goToNextQuestion, 1000);
+                } else {
+                    // R2: Advances after a small delay
+                    setTimeout(goToNextQuestion, 1000);
+                }
+                
+            } else {
+                selectedBtn.classList.add('bg-red-500', 'text-white');
+                document.getElementById(`option-${currentQ.correct}`).classList.add('bg-green-500', 'text-white');
+                
+                if (state.currentRound === 1) {
+                    // R1: Must wait for time to expire or advance manually (simulated automatic advance)
+                    setTimeout(goToNextQuestion, 2000);
+                } else {
+                    // R2: Quiz ends immediately
+                    showModal("Incorrect Answer!", `The correct answer was ${currentQ.correct}. Your Round 2 run ends here.`);
+                    setTimeout(() => endRound(2), 2000);
+                }
+            }
+        }
+
+        /** Moves to the next question or ends the round */
+        function goToNextQuestion() {
+            state.currentQIndex++;
+            if (state.currentQIndex < state.questions.length) {
+                // Reset timer for next question
+                if (state.currentRound === 1) {
+                    state.timer = TIME_R1;
+                } else {
+                    state.timer = TIME_R2;
+                }
+                renderQuizContent();
+                startTimer();
+            } else {
+                // End of the round
+                endRound(state.currentRound);
+            }
+        }
+
+        /** Finalizes the round and transitions to the result view */
+        function endRound(round) {
+            clearInterval(state.intervalId);
+            // Show result popups and celebrate for exceptional results
+            if (round === 1) {
+                // Qualification round complete
+                const score = state.round1Score;
+                const max = QUESTIONS_R1;
+                const qualified = score >= 7; // Qualification threshold
+                if (qualified) {
+                    state.qualifiedForRound2 = true;
+                    showModal('Qualification Achieved!', `Congratulations! You scored ${score}/${max} and qualified for Round 2.`);
+                } else {
+                    showModal('Qualification Result', `You scored ${score}/${max}. You did not qualify this time. Try again after the lock period.`);
+                }
+                state.currentPage = 'round1_complete';
+            } else {
+                // Main Championship finished
+                const score = state.round1Score;
+                const max = QUESTIONS_R2;
+                if (score === max) {
+                    // Perfect score celebration
+                    triggerConfetti(4000);
+                    // Show a decorated prize card modal
+                    const prizeHtml = `You answered all ${max} questions correctly!\n\nYou won <strong>₹10,000</strong>!`;
+                    showModal('Champion! 🎉', prizeHtml);
+                } else {
+                    showModal('Round 2 Complete', `You scored ${score}/${max}. Great effort!`);
+                }
+                state.currentPage = 'round2_complete';
+            }
+            renderPage();
+            state.currentRound = 0; // Reset round state
+        }
+
+
+        // --- Lifeline Logic (Round 2 Only) ---
+
+        /** Activates the 50-50 lifeline */
+        function useLifeline5050() {
+            if (state.currentRound !== 2 || !state.lifelines['50-50']) return;
+            state.lifelines['50-50'] = false;
+            
+            const currentQ = state.questions[state.currentQIndex];
+            const correctOption = currentQ.correct;
+            const allOptions = ['A', 'B', 'C', 'D'];
+            
+            // Find two incorrect options to remove
+            const incorrectOptions = allOptions.filter(opt => opt !== correctOption);
+            // Randomly select one incorrect option to keep (along with the correct one)
+            const keptIncorrect = incorrectOptions[Math.floor(Math.random() * incorrectOptions.length)];
+            
+            const optionsToRemove = incorrectOptions.filter(opt => opt !== keptIncorrect);
+
+            optionsToRemove.forEach(opt => {
+                const btn = document.getElementById(`option-${opt}`);
+                btn.classList.add('disabled', 'opacity-30', 'line-through');
+                btn.onclick = null; // Make it truly non-selectable
+            });
+            
+            document.getElementById('lifeline-50-50').classList.add('disabled');
+            showModal("50-50 Used", "Two incorrect options have been removed!");
+        }
+
+        /** Activates the Most Probable Answer Percentage lifeline */
+        function useLifelineProbableAnswer() {
+            if (state.currentRound !== 2 || !state.lifelines['probable-answer']) return;
+            state.lifelines['probable-answer'] = false;
+            
+            const currentQ = state.questions[state.currentQIndex];
+            const correctOption = currentQ.correct;
+            const allOptions = ['A', 'B', 'C', 'D'];
+            // Ensure correct answer has highest percentage
+            const correctPercent = parseFloat((Math.random() * 20 + 40).toFixed(1)); // 40-60% for correct
+            const percentages = {};
+            const incorrectOptions = allOptions.filter(opt => opt !== correctOption);
+            const remaining = 100 - correctPercent;
+
+            // Distribute remaining percentage among incorrect options using random splits
+            const splits = incorrectOptions.map(() => Math.random());
+            const sumSplits = splits.reduce((a, b) => a + b, 0) || 1;
+
+            let accum = 0;
+            incorrectOptions.forEach((opt, idx) => {
+                const share = (splits[idx] / sumSplits) * remaining;
+                // Round to one decimal place
+                percentages[opt] = parseFloat(share.toFixed(1));
+                accum += percentages[opt];
+            });
+
+            // Last, assign correct option to make total exactly 100 (fix rounding)
+            percentages[correctOption] = parseFloat((100 - accum).toFixed(1));
+            
+            Object.keys(percentages).forEach(key => {
+                const btn = document.getElementById(`option-${key}`);
+                if (!btn) return; // safety
+                // Prefer existing percent-badge placeholder
+                const badge = btn.querySelector('.percent-badge');
+                if (badge) {
+                    badge.textContent = percentages[key].toFixed(1) + '%';
+                    badge.style.display = '';
+                } else {
+                    const percentageSpan = document.createElement('span');
+                    percentageSpan.className = 'ml-4 font-bold text-sm bg-gray-200 dark:bg-gray-700 p-1 rounded-md';
+                    percentageSpan.textContent = percentages[key].toFixed(1) + '%';
+                    btn.appendChild(percentageSpan);
+                }
+            });
+            
+            document.getElementById('lifeline-probable-answer').classList.add('disabled');
+            showModal("Crowd Wisdom Used", "The percentage of users who selected each option is now displayed. Higher % = more users chose that option.");
+        }
+
+        /** Activates the Extra Time lifeline */
+        function useLifelineExtraTime() {
+            if (state.currentRound !== 2 || !state.lifelines['extra-time']) return;
+            state.lifelines['extra-time'] = false;
+            
+            state.timer += TIME_BONUS_R2;
+            document.getElementById('timerDisplay').textContent = state.timer.toFixed(1);
+            
+            document.getElementById('lifeline-extra-time').classList.add('disabled');
+            showModal("Extra Time Used", `${TIME_BONUS_R2} seconds have been added to the clock!`);
+        }
+
+        // --- Quiz Rendering ---
+
+        function renderQuiz() {
+            const content = document.getElementById('content');
+            content.className = 'max-w-4xl mx-auto space-y-6';
+
+            if (state.currentPage === 'round1_complete' || state.currentPage === 'round2_complete') {
+                const isR1 = state.currentPage === 'round1_complete';
+                const score = isR1 ? state.round1Score : state.round1Score; // R2 score is saved in R1Score for simplicity here
+                const totalQ = isR1 ? QUESTIONS_R1 : QUESTIONS_R2;
+                const timeInfo = isR1 ? `<p class="text-xl">Total time for correct answers: <span class="font-bold text-primary-dark">${state.round1TimeTotal.toFixed(2)}s</span></p>` : '';
+                const qualificationMsg = isR1 ? (score >= 7 ? '<p class="text-2xl font-bold text-green-500 mt-4 flex items-center"><i data-lucide="check-circle" class="w-6 h-6 mr-2"></i> Qualification Achieved!</p>' : '<p class="text-2xl font-bold text-red-500 mt-4 flex items-center"><i data-lucide="x-circle" class="w-6 h-6 mr-2"></i> Qualification Missed. Try again!</p>') : '';
+
+                content.innerHTML = `
+                    <div class="bg-white dark:bg-secondary-bg p-8 rounded-2xl shadow-2xl text-center border-t-8 border-primary dark:border-primary-dark">
+                        <i data-lucide="${isR1 ? 'zap' : 'trophy'}" class="w-20 h-20 mx-auto text-primary dark:text-primary-dark mb-6"></i>
+                        <h2 class="text-4xl font-extrabold mb-4">${isR1 ? 'Round 1 Results' : 'Championship Final Score'}</h2>
+                        <p class="text-3xl mb-4">Your Score: <span class="font-extrabold text-primary dark:text-primary-dark">${score} / ${totalQ}</span></p>
+                        ${timeInfo}
+                        ${qualificationMsg}
+                        <button onclick="state.currentPage='home'; renderPage();" class="mt-8 py-3 px-8 bg-primary dark:bg-primary-dark text-white font-semibold rounded-lg hover:bg-primary/80 transition duration-200 shadow-md">
+                            Return Home
+                        </button>
+                    </div>
+                `;
+                return;
+            }
+
+            // Quiz in progress
+            content.innerHTML = `
+                <h2 class="text-3xl font-extrabold mb-4">${state.currentRound === 1 ? 'Round 1: Qualification' : 'Round 2: Championship'}</h2>
+                <div class="flex justify-between items-center mb-6 p-4 bg-white dark:bg-secondary-bg rounded-xl shadow-lg">
+                    <p class="text-xl font-semibold">Question: <span id="qIndex">${state.currentQIndex + 1} / ${state.questions.length}</span></p>
+                    <div class="flex items-center space-x-2">
+                        <i data-lucide="clock" class="w-5 h-5 text-red-500"></i>
+                        <p class="text-2xl font-bold text-red-500"><span id="timerDisplay">${state.timer.toFixed(1)}</span>s</p>
+                    </div>
+                </div>
+
+                <!-- Timer Bar -->
+                <div class="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-3 mb-8 overflow-hidden">
+                    <div id="progressBar" class="h-3 rounded-full transition-all duration-100 ease-linear" style="width: 100%;"></div>
+                </div>
+
+                <!-- Quiz Content Area -->
+                <div id="quizContent"></div>
+            `;
+            renderQuizContent();
+            renderIcons(); // Initial icon render for the static parts
+        }
+
+        /** Renders the current question and options */
+        function renderQuizContent() {
+            const quizContent = document.getElementById('quizContent');
+            const currentQ = state.questions[state.currentQIndex];
+            
+            if (!currentQ) return;
+            
+            // Lifeline buttons (Round 2 only)
+            const lifelineHtml = state.currentRound === 2 ? `
+                <div class="flex justify-center space-x-4 mb-8">
+                    <button id="lifeline-50-50" onclick="useLifeline5050()" class="py-2 px-4 bg-primary dark:bg-primary-dark text-white font-semibold rounded-lg transition duration-200 shadow-md ${state.lifelines['50-50'] ? 'hover:bg-primary/80' : 'disabled'}" ${state.lifelines['50-50'] ? '' : 'disabled'}>
+                        <i data-lucide="scissors" class="w-5 h-5 inline mr-1"></i> 50-50
+                    </button>
+                    <button id="lifeline-probable-answer" onclick="useLifelineProbableAnswer()" class="py-2 px-4 bg-primary dark:bg-primary-dark text-white font-semibold rounded-lg transition duration-200 shadow-md ${state.lifelines['probable-answer'] ? 'hover:bg-primary/80' : 'disabled'}" ${state.lifelines['probable-answer'] ? '' : 'disabled'}>
+                        <i data-lucide="users" class="w-5 h-5 inline mr-1"></i> % Answer
+                    </button>
+                    <button id="lifeline-extra-time" onclick="useLifelineExtraTime()" class="py-2 px-4 bg-primary dark:bg-primary-dark text-white font-semibold rounded-lg transition duration-200 shadow-md ${state.lifelines['extra-time'] ? 'hover:bg-primary/80' : 'disabled'}" ${state.lifelines['extra-time'] ? '' : 'disabled'}>
+                        <i data-lucide="timer-reset" class="w-5 h-5 inline mr-1"></i> +${TIME_BONUS_R2}s
+                    </button>
+                </div>
+            ` : '';
+
+
+            quizContent.innerHTML = `
+                <div class="bg-white dark:bg-secondary-bg p-8 rounded-2xl shadow-2xl">
+                    <p class="text-xl md:text-2xl font-medium mb-8">${state.currentQIndex + 1}. ${currentQ.text}</p>
+                    
+                    ${lifelineHtml}
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        ${Object.entries(currentQ.options).map(([key, value]) => `
+                            <button id="option-${key}" data-option="${key}" onclick="selectOption('${key}')" class="quiz-option p-4 md:p-6 text-left rounded-xl border-2 border-primary/20 dark:border-primary-dark/20 bg-gray-50 dark:bg-main-bg hover:bg-primary/5 dark:hover:bg-primary-dark/10 font-semibold text-lg flex items-center">
+                                <span class="w-8 h-8 flex items-center justify-center bg-primary dark:bg-primary-dark text-white rounded-full mr-4">${key}</span>
+                                <span class="flex-1">${value}</span>
+                                <span class="percent-badge ml-4 font-bold text-sm bg-gray-200 dark:bg-gray-700 p-1 rounded-md" style="display:none"></span>
+                            </button>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+            // Update question index display
+            document.getElementById('qIndex').textContent = `${state.currentQIndex + 1} / ${state.questions.length}`;
+            renderIcons();
+        }
+
+
+        // --- Initialization ---
+        document.addEventListener('DOMContentLoaded', () => {
+            // Check for initial dark mode preference
+            if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+                 // document.documentElement.classList.add('dark'); // Let the toggle button handle this
+            }
+            // Start the application on the login page
+            renderPage();
+            renderIcons();
+        });
+    </script>
+</body>
+</html>

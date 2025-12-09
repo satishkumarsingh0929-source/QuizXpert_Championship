@@ -1,0 +1,9 @@
+# File: quiz_app.py
+# Core Python Logic for the QuizXpert Championship Backend.
+# This simulates the application's business logic, scoring, and database interaction.
+
+
+<!-- Load Lucide Icons for aesthetic components -->
+
+
+// Enables dark mode based on the 'dark' class on <html>
